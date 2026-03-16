@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Document Search</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+
+  <style>
+    [x-cloak] { display: none !important; }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900">
+  <div x-data="documentSearchApp()" class="min-h-screen">
+    <div class="border-b border-slate-200 bg-white">
+      <div class="mx-auto max-w-5xl px-4 py-10 sm:px-6">
+        <div class="mb-8">
+          <h1 class="text-3xl font-semibold tracking-tight">Document Search</h1>
+          <p class="mt-2 text-sm text-slate-600">
+            Basic starter template with OpenSearch
+          </p>
+        </div>
+
+        <div class="relative max-w-3xl">
+          <form
+            class="relative"
+            @submit="showDropdown = false"
+            hx-get="/search"
+            hx-trigger="submit"
+            hx-target="#search-results"
+            hx-swap="innerHTML"
+          >
+            <div class="flex items-stretch overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-sm transition focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100">
+              <div class="flex items-center pl-4 text-slate-400">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-4.35-4.35m1.85-5.15a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z" />
+                </svg>
+              </div>
+
+              <input
+                x-model="query"
+                @input.debounce.250ms="fetchSuggestions()"
+                @focus="fetchSuggestions()"
+                @keydown.escape="closeDropdown()"
+                @keydown.arrow-down.prevent="moveDown()"
+                @keydown.arrow-up.prevent="moveUp()"
+                @keydown.enter.prevent="submitFromKeyboard($event)"
+                type="text"
+                name="q"
+                placeholder="Search documents..."
+                autocomplete="off"
+                class="w-full border-0 bg-transparent px-3 py-4 text-base text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              />
+
+              <button
+                type="submit"
+                class="m-2 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800"
+              >
+                Search
+              </button>
+            </div>
+
+            <div
+              x-cloak
+              x-show="showDropdown && suggestions.length > 0"
+              @click.outside="closeDropdown()"
+              class="absolute z-20 mt-2 w-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+            >
+              <div class="border-b border-slate-100 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Top matches
+              </div>
+
+              <template x-for="(item, index) in suggestions" :key="item.id">
+                <button
+                  type="button"
+                  @mouseenter="activeIndex = index"
+                  @click="pickSuggestion(item)"
+                  :class="activeIndex === index ? 'bg-blue-50' : 'bg-white'"
+                  class="flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-slate-50"
+                >
+                  <div class="mt-1 text-slate-400">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-8.25a2.25 2.25 0 0 0-2.25-2.25h-10.5A2.25 2.25 0 0 0 4.5 6v12a2.25 2.25 0 0 0 2.25 2.25h7.5" />
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 18.75h6m-3-3v6" />
+                    </svg>
+                  </div>
+
+                  <div class="min-w-0">
+                    <div class="truncate text-sm font-medium text-slate-900" x-text="item.title"></div>
+                    <div class="truncate text-xs text-slate-500" x-text="item.url"></div>
+                    <div class="mt-1 line-clamp-1 text-sm text-slate-600" x-text="item.snippet"></div>
+                  </div>
+                </button>
+              </template>
+            </div>
+          </form>
+
+          <div class="mt-3 flex items-center gap-2 text-xs text-slate-500">
+            <span
+              class="inline-flex h-2.5 w-2.5 rounded-full"
+              :class="isLoading ? 'bg-amber-400 animate-pulse' : 'bg-emerald-500'"
+            ></span>
+            <span x-text="isLoading ? 'Loading…' : 'Ready'"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <main class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+      <div class="grid gap-8 lg:grid-cols-[1fr_280px]">
+        <section>
+          <div id="search-results">
+            {% include "partials/search_results.html" %}
+          </div>
+        </section>
+
+        <aside class="space-y-4">
+          <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h3 class="text-sm font-semibold text-slate-900">Suggested searches</h3>
+            <div class="mt-3 flex flex-wrap gap-2">
+              {% for term in demo_terms %}
+              <button
+                type="button"
+                @click="runSuggestedSearch('{{ term }}')"
+                class="rounded-full border border-slate-300 px-3 py-1.5 text-sm text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
+              >
+                {{ term }}
+              </button>
+              {% endfor %}
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    function documentSearchApp() {
+      return {
+        query: "",
+        suggestions: [],
+        showDropdown: false,
+        activeIndex: -1,
+        isLoading: false,
+
+        async fetchSuggestions() {
+          const q = this.query.trim();
+          this.activeIndex = -1;
+
+          if (!q) {
+            this.suggestions = [];
+            this.showDropdown = false;
+            return;
+          }
+
+          this.isLoading = true;
+
+          try {
+            const res = await fetch(`/suggest?q=${encodeURIComponent(q)}`);
+            const data = await res.json();
+            this.suggestions = data.suggestions || [];
+            this.showDropdown = this.suggestions.length > 0;
+          } catch (err) {
+            console.error(err);
+            this.suggestions = [];
+            this.showDropdown = false;
+          } finally {
+            this.isLoading = false;
+          }
+        },
+
+        pickSuggestion(item) {
+          this.query = item.title;
+          this.showDropdown = false;
+          this.activeIndex = -1;
+
+          htmx.ajax("GET", `/search?q=${encodeURIComponent(this.query)}`, {
+            target: "#search-results",
+            swap: "innerHTML"
+          });
+        },
+
+        runSuggestedSearch(term) {
+          this.query = term;
+          this.showDropdown = false;
+
+          htmx.ajax("GET", `/search?q=${encodeURIComponent(term)}`, {
+            target: "#search-results",
+            swap: "innerHTML"
+          });
+        },
+
+        submitFromKeyboard(event) {
+          if (this.showDropdown && this.activeIndex >= 0 && this.suggestions[this.activeIndex]) {
+            this.pickSuggestion(this.suggestions[this.activeIndex]);
+            return;
+          }
+
+          event.target.form.requestSubmit();
+        },
+
+        closeDropdown() {
+          this.showDropdown = false;
+          this.activeIndex = -1;
+        },
+
+        moveDown() {
+          if (!this.showDropdown || this.suggestions.length === 0) return;
+          this.activeIndex = (this.activeIndex + 1) % this.suggestions.length;
+        },
+
+        moveUp() {
+          if (!this.showDropdown || this.suggestions.length === 0) return;
+          this.activeIndex = this.activeIndex <= 0
+            ? this.suggestions.length - 1
+            : this.activeIndex - 1;
+        }
+      };
+    }
+  </script>
+</body>
+</html>
